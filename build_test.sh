@@ -4,7 +4,7 @@ if [ ! -d build ]; then
     mkdir -p build;
 fi
 
-SourceFile="code/test_linux.c"
+SourceFile="tests/test_linux.c"
 OutputFile="build/xgen_test"
 
 CompileFlags=" \
