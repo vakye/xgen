@@ -1,4 +1,9 @@
 
+/* We're basically dumping every single instruction form we can, 
+ * so we're turning off validations for now...
+ */
+#define xgen_Assert(Expression, ErrorString) (void)0
+
 #define XGEN_IMPLEMENTATION
 #include "../xgen.h"
 
@@ -57,19 +62,55 @@ void EntryPoint(void)
 
     for (xgen_reg8 Dest = 0; Dest < xgen_RegCount8; Dest++)
         for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
-            xgen_MovReg8MemReg64(&Out, Dest, Source);
+            xgen_MovReg8Mem(&Out, Dest, xgen_MemReg(Source));
 
     for (xgen_reg16 Dest = 0; Dest < xgen_RegCount16; Dest++)
         for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
-            xgen_MovReg16MemReg64(&Out, Dest, Source);
+            xgen_MovReg16Mem(&Out, Dest, xgen_MemReg(Source));
 
     for (xgen_reg32 Dest = 0; Dest < xgen_RegCount32; Dest++)
         for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
-            xgen_MovReg32MemReg64(&Out, Dest, Source);
+            xgen_MovReg32Mem(&Out, Dest, xgen_MemReg(Source));
 
     for (xgen_reg64 Dest = 0; Dest < xgen_RegCount64; Dest++)
         for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
-            xgen_MovReg64MemReg64(&Out, Dest, Source);
+            xgen_MovReg64Mem(&Out, Dest, xgen_MemReg(Source));
+
+    /* MOV(reg, mem_reg_disp8) dump */
+
+    for (xgen_reg8 Dest = 0; Dest < xgen_RegCount8; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg8Mem(&Out, Dest, xgen_MemRegDisp8(Source, 127));
+
+    for (xgen_reg16 Dest = 0; Dest < xgen_RegCount16; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg16Mem(&Out, Dest, xgen_MemRegDisp8(Source, -1));
+
+    for (xgen_reg32 Dest = 0; Dest < xgen_RegCount32; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg32Mem(&Out, Dest, xgen_MemRegDisp8(Source, -128));
+
+    for (xgen_reg64 Dest = 0; Dest < xgen_RegCount64; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg64Mem(&Out, Dest, xgen_MemRegDisp8(Source, 16));
+
+    /* MOV(reg, mem_reg_disp32) dump */
+
+    for (xgen_reg8 Dest = 0; Dest < xgen_RegCount8; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg8Mem(&Out, Dest, xgen_MemRegDisp32(Source, 2147483647));
+
+    for (xgen_reg16 Dest = 0; Dest < xgen_RegCount16; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg16Mem(&Out, Dest, xgen_MemRegDisp32(Source, -1));
+
+    for (xgen_reg32 Dest = 0; Dest < xgen_RegCount32; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg32Mem(&Out, Dest, xgen_MemRegDisp32(Source, -2147483648));
+
+    for (xgen_reg64 Dest = 0; Dest < xgen_RegCount64; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg64Mem(&Out, Dest, xgen_MemRegDisp32(Source, 16));
 
     /* RET dump */
 

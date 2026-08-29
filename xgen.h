@@ -32,10 +32,12 @@
 #endif
 
 #if !defined(xgen_Assert)
-#   define  xgen_Assert(...)
+#   define  xgen_Assert(Expression, ErrorString) (void)0
 #endif
 
 /* Registers */
+
+typedef xgen_u8 xgen_reg;
 
 typedef enum xgen_reg8
 {
@@ -146,6 +148,60 @@ typedef enum xgen_reg64
     xgen_RegCount64,
 } xgen_reg64;
 
+/* Memory operand encoding */
+
+typedef enum xgen_mem_kind
+{
+    xgen_MEM_KIND_REG = 0,
+    xgen_MEM_KIND_REG_DISP8,
+    xgen_MEM_KIND_REG_DISP32,
+    xgen_MEM_KIND_SIB,
+    xgen_MEM_KIND_SIB_DISP8,
+    xgen_MEM_KIND_SIB_DISP32,
+    xgen_MEM_KIND_RIP_DISP32,
+} xgen_mem_kind;
+
+typedef enum xgen_sib_scale
+{
+    xgen_SCALE1 = 0,
+    xgen_SCALE2 = 1,
+    xgen_SCALE4 = 2,
+    xgen_SCALE8 = 3,
+} xgen_sib_scale;
+
+typedef struct xgen_mem
+{
+    xgen_mem_kind Kind;
+
+    union
+    {
+        xgen_reg64 Reg;
+
+        struct
+        {
+            xgen_reg64      Base;
+            xgen_reg64      Index;
+            xgen_sib_scale  Scale;
+        } Sib;
+    };
+
+    union
+    {
+        xgen_s8 Disp8;
+        xgen_s32 Disp32;
+    };
+} xgen_mem;
+
+#define xgen_MemReg(R)                  &(xgen_mem){.Kind = xgen_MEM_KIND_REG,          .Reg = R}
+#define xgen_MemRegDisp8(R, D)          &(xgen_mem){.Kind = xgen_MEM_KIND_REG_DISP8,    .Reg = R, .Disp8 = D}
+#define xgen_MemRegDisp32(R, D)         &(xgen_mem){.Kind = xgen_MEM_KIND_REG_DISP32,   .Reg = R, .Disp32 = D}
+
+#define xgen_MemSib(B, I, S)            &(xgen_mem){.Kind = xgen_MEM_KIND_SIB,          .Sib = {B, I, S}}
+#define xgen_MemSibDisp8(B, I, S, D)    &(xgen_mem){.Kind = xgen_MEM_KIND_SIB_DISP8,    .Sib = {B, I, S}, .Disp8 = D}
+#define xgen_MemSibDisp32(B, I, S, D)   &(xgen_mem){.Kind = xgen_MEM_KIND_SIB_DISP32,   .Sib = {B, I, S}, .Disp32 = D}
+
+#define xgen_MemRipDisp32(D)            &(xgen_mem){.Kind = xgen_MEM_KIND_RIP_DISP32,   .Disp32 = D}
+
 /* General */
 
 typedef struct xgen_out xgen_out;
@@ -181,15 +237,12 @@ xgen_proc void          xgen_MovReg16Reg16      (xgen_out* Out, xgen_reg16 Dest,
 xgen_proc void          xgen_MovReg32Reg32      (xgen_out* Out, xgen_reg32 Dest, xgen_reg32 Source);
 xgen_proc void          xgen_MovReg64Reg64      (xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source);
 
-/* MOV(reg, mem_reg) instructions */
-/* Example:
- *      xgen_MovReg32MemReg64(Out, xgen_EAX, xgen_RCX) => "mov eax, [rcx]"
- */
+/* MOV(reg, mem) instructions */
 
-xgen_proc void          xgen_MovReg8MemReg64    (xgen_out* Out, xgen_reg8  Dest, xgen_reg64 Source);
-xgen_proc void          xgen_MovReg16MemReg64   (xgen_out* Out, xgen_reg16 Dest, xgen_reg64 Source);
-xgen_proc void          xgen_MovReg32MemReg64   (xgen_out* Out, xgen_reg32 Dest, xgen_reg64 Source);
-xgen_proc void          xgen_MovReg64MemReg64   (xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source);
+xgen_proc void          xgen_MovReg8Mem         (xgen_out* Out, xgen_reg8  Dest, xgen_mem* Source);
+xgen_proc void          xgen_MovReg16Mem        (xgen_out* Out, xgen_reg16 Dest, xgen_mem* Source);
+xgen_proc void          xgen_MovReg32Mem        (xgen_out* Out, xgen_reg32 Dest, xgen_mem* Source);
+xgen_proc void          xgen_MovReg64Mem        (xgen_out* Out, xgen_reg64 Dest, xgen_mem* Source);
 
 /* RET instructions */
 /* Example:
@@ -236,7 +289,7 @@ xgen_proc xgen_usize xgen_GetTotalSize(xgen_out* Out)
 
 /* Emit */
 
-xgen_proc void xgen__EmitBytes(xgen_out* Out, void* Data, xgen_usize Size)
+static void xgen__EmitBytes(xgen_out* Out, void* Data, xgen_usize Size)
 {
     if (Out->BufferUsed + Size <= Out->BufferSize)
     {
@@ -252,14 +305,14 @@ xgen_proc void xgen__EmitBytes(xgen_out* Out, void* Data, xgen_usize Size)
     Out->TotalSize += Size;
 }
 
-xgen_proc void xgen__Emit8 (xgen_out* Out, xgen_u8  Value) { xgen__EmitBytes(Out, &Value, 1); }
-xgen_proc void xgen__Emit16(xgen_out* Out, xgen_u16 Value) { xgen__EmitBytes(Out, &Value, 2); }
-xgen_proc void xgen__Emit24(xgen_out* Out, xgen_u32 Value) { xgen__EmitBytes(Out, &Value, 3); }
-xgen_proc void xgen__Emit32(xgen_out* Out, xgen_u32 Value) { xgen__EmitBytes(Out, &Value, 4); }
-xgen_proc void xgen__Emit40(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 5); }
-xgen_proc void xgen__Emit48(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 6); }
-xgen_proc void xgen__Emit56(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 7); }
-xgen_proc void xgen__Emit64(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 8); }
+static void xgen__Emit8 (xgen_out* Out, xgen_u8  Value) { xgen__EmitBytes(Out, &Value, 1); }
+static void xgen__Emit16(xgen_out* Out, xgen_u16 Value) { xgen__EmitBytes(Out, &Value, 2); }
+static void xgen__Emit24(xgen_out* Out, xgen_u32 Value) { xgen__EmitBytes(Out, &Value, 3); }
+static void xgen__Emit32(xgen_out* Out, xgen_u32 Value) { xgen__EmitBytes(Out, &Value, 4); }
+static void xgen__Emit40(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 5); }
+static void xgen__Emit48(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 6); }
+static void xgen__Emit56(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 7); }
+static void xgen__Emit64(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 8); }
 
 /* Construction macros. Least significant bits goes first. */
 
@@ -272,10 +325,216 @@ xgen_proc void xgen__Emit64(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out
 #define xgen__SIB(Base, Index, ScaleMode) \
     ((Base) | ((Index) << 3) | ((ScaleMode) << 6))
 
+/* Emit info */
+
+typedef enum xgen__emit_flag
+{
+    xgen__EMIT_FLAG_REX    = (0x01),
+    xgen__EMIT_FLAG_SIB    = (0x02),
+    xgen__EMIT_FLAG_DISP8  = (0x04),
+    xgen__EMIT_FLAG_DISP32 = (0x08),
+} xgen__emit_flag;
+
+typedef struct xgen__operand_emit
+{
+    xgen__emit_flag EmitFlags;
+
+    xgen_u8 REX;
+    xgen_u8 ModRM;
+    xgen_u8 SIB;
+
+    union
+    {
+        xgen_s8 Disp8;
+        xgen_s32 Disp32;
+    };
+} xgen__emit_info;
+
+// Assumes reg, reg/mem form. For 16, 32, and 64-bit registers.
+static void xgen__GetEmitInfoRegMem(xgen__emit_info* Info, xgen_reg Reg, xgen_mem* Mem)
+{
+    if (Reg >= 8)
+    {
+        Info->EmitFlags |= xgen__EMIT_FLAG_REX;
+        Info->REX       |= xgen__REX(0, 0, 1, 0);
+    }
+
+    Info->ModRM |= xgen__ModRM(0, Reg & 0x7, 0);
+
+    switch (Mem->Kind)
+    {
+        case xgen_MEM_KIND_REG:
+        {
+            xgen_reg64 Source = Mem->Reg;
+
+            xgen_Assert(Source < xgen_RegCount64, "Invalid 64-bit register");
+
+            if (Source >= 8)
+            {
+                Info->EmitFlags |= xgen__EMIT_FLAG_REX;
+                Info->REX       |= xgen__REX(1, 0, 0, 0);
+            }
+
+            if ((Source & 0x7) == 4)
+            {
+                Info->EmitFlags |= xgen__EMIT_FLAG_SIB;
+                Info->ModRM     |= xgen__ModRM(0x4, 0x0, 0x0);
+                Info->SIB       |= xgen__SIB(0x4, 0x4, 0x0);
+            }
+            else if ((Source & 0x7) == 5)
+            {
+                Info->EmitFlags |= xgen__EMIT_FLAG_SIB;
+                Info->EmitFlags |= xgen__EMIT_FLAG_DISP8;
+                Info->ModRM     |= xgen__ModRM(0x4, 0x0, 0x1);
+                Info->SIB       |= xgen__SIB(0x5, 0x4, 0x0);
+            }
+            else
+            {
+                Info->ModRM |= xgen__ModRM(Source & 0x7, 0x0, 0x0);
+            }
+        } break;
+
+        case xgen_MEM_KIND_REG_DISP8:
+        {
+            xgen_reg64 Source = Mem->Reg;
+
+            xgen_Assert(Source < xgen_RegCount64, "Invalid 64-bit register");
+
+            if (Source >= 8)
+            {
+                Info->EmitFlags |= xgen__EMIT_FLAG_REX;
+                Info->REX       |= xgen__REX(1, 0, 0, 0);
+            }
+
+            Info->EmitFlags |= xgen__EMIT_FLAG_DISP8;
+            Info->Disp8      = Mem->Disp8;
+
+            if ((Source & 0x7) == 4)
+            {
+                Info->EmitFlags |= xgen__EMIT_FLAG_SIB;
+                Info->ModRM     |= xgen__ModRM(0x4, 0, 0x1);
+                Info->SIB       |= xgen__SIB(0x4, 0x4, 0x0);
+            }
+            else
+            {
+                Info->ModRM |= xgen__ModRM(Source & 0x7, 0, 0x1);
+            }
+        } break;
+
+        case xgen_MEM_KIND_REG_DISP32:
+        {
+            xgen_reg64 Source = Mem->Reg;
+
+            xgen_Assert(Source < xgen_RegCount64, "Invalid 64-bit register");
+
+            if (Source >= 8)
+            {
+                Info->EmitFlags |= xgen__EMIT_FLAG_REX;
+                Info->REX       |= xgen__REX(1, 0, 0, 0);
+            }
+
+            Info->EmitFlags |= xgen__EMIT_FLAG_DISP32;
+            Info->Disp32     = Mem->Disp32;
+
+            if ((Source & 0x7) == 4)
+            {
+                Info->EmitFlags |= xgen__EMIT_FLAG_SIB;
+                Info->ModRM     |= xgen__ModRM(0x4, 0, 0x2);
+                Info->SIB       |= xgen__SIB(0x4, 0x4, 0x0);
+            }
+            else
+            {
+                Info->ModRM |= xgen__ModRM(Source & 0x7, 0, 0x2);
+            }
+        } break;
+
+        case xgen_MEM_KIND_SIB:
+        {
+            xgen_Assert(xgen_FALSE, "Not implemented");
+        } break;
+
+        case xgen_MEM_KIND_SIB_DISP8:
+        {
+            xgen_Assert(xgen_FALSE, "Not implemented");
+        } break;
+
+        case xgen_MEM_KIND_SIB_DISP32:
+        {
+            xgen_Assert(xgen_FALSE, "Not implemented");
+        } break;
+
+        case xgen_MEM_KIND_RIP_DISP32:
+        {
+            xgen_Assert(xgen_FALSE, "Not implemented");
+        } break;
+    }
+}
+
+// Assumes reg, reg/mem form. For 8-bit registers.
+static void xgen__GetEmitInfoReg8Mem(xgen__emit_info* Info, xgen_reg8 Reg, xgen_mem* Mem)
+{
+    switch (Mem->Kind)
+    {
+        default: break;
+
+        case xgen_MEM_KIND_REG:
+        case xgen_MEM_KIND_REG_DISP8:
+        case xgen_MEM_KIND_REG_DISP32:
+        {
+            xgen_reg64 Source = Mem->Reg;
+
+            if ((Source >= 8) && ((Reg >= 4) && (Reg <= 7)))
+                xgen_Assert(xgen_FALSE, "Invalid combination of operands");
+        } break;
+
+        case xgen_MEM_KIND_SIB:
+        case xgen_MEM_KIND_SIB_DISP8:
+        case xgen_MEM_KIND_SIB_DISP32:
+        {
+            xgen_reg64 Base  = Mem->Sib.Base;
+            xgen_reg64 Index = Mem->Sib.Base;
+
+            xgen_bool32 Extended = (Base >= 8) || (Index >= 8);
+
+            if ((Extended) && ((Reg >= 4) && (Reg <= 7)))
+                xgen_Assert(xgen_FALSE, "Invalid combination of operands");
+        } break;
+    }
+
+    if (Reg >= 16)
+    {
+        Info->EmitFlags |= xgen__EMIT_FLAG_REX;
+        Info->REX       |= xgen__REX(0, 0, 0, 0);
+        Reg -= 12;
+    }
+
+    xgen__GetEmitInfoRegMem(Info, Reg, Mem);
+}
+
+static void xgen__EmitOpCode8WithInfo(xgen_out* Out, xgen_u8 OpCode, xgen__emit_info* EmitInfo)
+{
+    if (EmitInfo->EmitFlags & xgen__EMIT_FLAG_REX)
+        xgen__Emit8(Out, EmitInfo->REX);
+
+    xgen__Emit8(Out, OpCode);
+    xgen__Emit8(Out, EmitInfo->ModRM);
+
+    if (EmitInfo->EmitFlags & xgen__EMIT_FLAG_SIB)
+        xgen__Emit8(Out, EmitInfo->SIB);
+
+    if (EmitInfo->EmitFlags & xgen__EMIT_FLAG_DISP8)
+        xgen__Emit8(Out, EmitInfo->Disp8);
+
+    if (EmitInfo->EmitFlags & xgen__EMIT_FLAG_DISP32)
+        xgen__Emit32(Out, EmitInfo->Disp32);
+}
+
 /* MOV(reg, imm) instructions */
 
 xgen_proc void xgen_MovReg8Imm8(xgen_out* Out, xgen_reg8  Reg, xgen_u8  Imm8)
 {
+    xgen_Assert(Reg < xgen_RegCount8, "Invalid 8-bit register");
+
     if (Reg >= 16)
     {
         xgen__Emit8(Out, xgen__REX(0, 0, 0, 0));
@@ -292,6 +551,8 @@ xgen_proc void xgen_MovReg8Imm8(xgen_out* Out, xgen_reg8  Reg, xgen_u8  Imm8)
 
 xgen_proc void xgen_MovReg16Imm16(xgen_out* Out, xgen_reg16 Reg, xgen_u16 Imm16)
 {
+    xgen_Assert(Reg < xgen_RegCount16, "Invalid 16-bit register");
+
     xgen__Emit8 (Out, 0x66);
 
     if (Reg >= 8)
@@ -303,6 +564,8 @@ xgen_proc void xgen_MovReg16Imm16(xgen_out* Out, xgen_reg16 Reg, xgen_u16 Imm16)
 
 xgen_proc void xgen_MovReg32Imm32(xgen_out* Out, xgen_reg32 Reg, xgen_u32 Imm32)
 {
+    xgen_Assert(Reg < xgen_RegCount32, "Invalid 32-bit register");
+
     if (Reg >= 8)
         xgen__Emit8(Out, xgen__REX(1, 0, 0, 0));
 
@@ -312,6 +575,8 @@ xgen_proc void xgen_MovReg32Imm32(xgen_out* Out, xgen_reg32 Reg, xgen_u32 Imm32)
 
 xgen_proc void xgen_MovReg64Imm64(xgen_out* Out, xgen_reg64 Reg, xgen_u64 Imm64)
 {
+    xgen_Assert(Reg < xgen_RegCount64, "Invalid 64-bit register");
+
     xgen_bool32 ExtendedReg = (Reg >= 8);
 
     xgen__Emit8 (Out, xgen__REX(ExtendedReg, 0, 0, 1));
@@ -323,6 +588,15 @@ xgen_proc void xgen_MovReg64Imm64(xgen_out* Out, xgen_reg64 Reg, xgen_u64 Imm64)
 
 xgen_proc void xgen_MovReg8Reg8(xgen_out* Out, xgen_reg8 Dest, xgen_reg8 Source)
 {
+    xgen_Assert(Dest   < xgen_RegCount8, "Invalid 8-bit register");
+    xgen_Assert(Source < xgen_RegCount8, "Invalid 8-bit register");
+
+    if ((Dest >= 16) && ((Source >= 4) && (Source <= 7)))
+        xgen_Assert(xgen_FALSE, "Invalid combination of registers");
+
+    if ((Source >= 16) && ((Dest >= 4) && (Dest <= 7)))
+        xgen_Assert(xgen_FALSE, "Invalid combination of registers");
+
     xgen_bool32 ExtendedDest   = (Dest   >= 8);
     xgen_bool32 ExtendedSource = (Source >= 8);
     xgen_bool32 ShouldEmitREX  = ExtendedDest || ExtendedSource;
@@ -350,6 +624,9 @@ xgen_proc void xgen_MovReg8Reg8(xgen_out* Out, xgen_reg8 Dest, xgen_reg8 Source)
 
 xgen_proc void xgen_MovReg16Reg16(xgen_out* Out, xgen_reg16 Dest, xgen_reg16 Source)
 {
+    xgen_Assert(Dest   < xgen_RegCount16, "Invalid 16-bit register");
+    xgen_Assert(Source < xgen_RegCount16, "Invalid 16-bit register");
+
     xgen_bool32 ExtendedDest   = (Dest   >= 8);
     xgen_bool32 ExtendedSource = (Source >= 8);
 
@@ -366,6 +643,9 @@ xgen_proc void xgen_MovReg16Reg16(xgen_out* Out, xgen_reg16 Dest, xgen_reg16 Sou
 
 xgen_proc void xgen_MovReg32Reg32(xgen_out* Out, xgen_reg32 Dest, xgen_reg32 Source)
 {
+    xgen_Assert(Dest   < xgen_RegCount32, "Invalid 32-bit register");
+    xgen_Assert(Source < xgen_RegCount32, "Invalid 32-bit register");
+
     xgen_bool32 ExtendedDest   = (Dest   >= 8);
     xgen_bool32 ExtendedSource = (Source >= 8);
 
@@ -380,6 +660,9 @@ xgen_proc void xgen_MovReg32Reg32(xgen_out* Out, xgen_reg32 Dest, xgen_reg32 Sou
 
 xgen_proc void xgen_MovReg64Reg64(xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source)
 {
+    xgen_Assert(Dest   < xgen_RegCount64, "Invalid 64-bit register");
+    xgen_Assert(Source < xgen_RegCount64, "Invalid 64-bit register");
+
     xgen_bool32 ExtendedDest   = (Dest   >= 8);
     xgen_bool32 ExtendedSource = (Source >= 8);
 
@@ -388,125 +671,47 @@ xgen_proc void xgen_MovReg64Reg64(xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Sou
     xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x3));
 }
 
-/* MOV(reg, mem_reg) instructions */
+/* MOV(reg, mem) instructions */
 
-xgen_proc void xgen_MovReg8MemReg64(xgen_out* Out, xgen_reg8 Dest, xgen_reg64 Source)
+xgen_proc void xgen_MovReg8Mem(xgen_out* Out, xgen_reg8  Dest, xgen_mem* Source)
 {
-    xgen_bool32 ExtendedDest   = (Dest   >= 8);
-    xgen_bool32 ExtendedSource = (Source >= 8);
-    xgen_bool32 ShouldEmitREX  = ExtendedDest || ExtendedSource;
-    xgen_bool32 ShouldUseSIB   = ((Source & 0x7) == 4) || ((Source & 0x7) == 5);
+    xgen_Assert(Dest < xgen_RegCount8, "Invalid 8-bit register");
 
-    if (Dest >= 16)
-    {
-        ExtendedDest = xgen_FALSE;
-        Dest -= 12;
-    }
-
-    xgen_u8 REX = xgen__REX(ExtendedSource, 0, ExtendedDest, 0);
-
-    if (ShouldEmitREX)
-        xgen__Emit8(Out, REX);
-
-    xgen__Emit8(Out, 0x8a);
-
-    if ((Source & 0x7) == 5)
-    {
-        xgen__Emit8(Out, xgen__ModRM(0x4, Dest & 0x7, 0x01));
-        xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
-        xgen__Emit8(Out, 0x00);
-    }
-    else
-    {
-        xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x00));
-
-        if (ShouldUseSIB)
-            xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
-    }
+    xgen__emit_info EmitInfo = {0};
+    xgen__GetEmitInfoReg8Mem(&EmitInfo, Dest, Source);
+    xgen__EmitOpCode8WithInfo(Out, 0x8a, &EmitInfo);
 }
 
-xgen_proc void xgen_MovReg16MemReg64(xgen_out* Out, xgen_reg16 Dest, xgen_reg64 Source)
+xgen_proc void xgen_MovReg16Mem(xgen_out* Out, xgen_reg16 Dest, xgen_mem* Source)
 {
-    xgen_bool32 ExtendedDest   = (Dest   >= 8);
-    xgen_bool32 ExtendedSource = (Source >= 8);
-    xgen_bool32 ShouldEmitREX  = ExtendedDest || ExtendedSource;
-    xgen_bool32 ShouldUseSIB   = ((Source & 0x7) == 4) || ((Source & 0x7) == 5);
+    xgen_Assert(Dest < xgen_RegCount16, "Invalid 16-bit register");
 
-    xgen_u8 REX = xgen__REX(ExtendedSource, 0, ExtendedDest, 0);
-
+    xgen__emit_info EmitInfo = {0};
+    xgen__GetEmitInfoRegMem(&EmitInfo, Dest, Source);
     xgen__Emit8(Out, 0x66);
-
-    if (ShouldEmitREX)
-        xgen__Emit8(Out, REX);
-
-    xgen__Emit8(Out, 0x8b);
-
-    if ((Source & 0x7) == 5)
-    {
-        xgen__Emit8(Out, xgen__ModRM(0x4, Dest & 0x7, 0x01));
-        xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
-        xgen__Emit8(Out, 0x00);
-    }
-    else
-    {
-        xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x00));
-
-        if (ShouldUseSIB)
-            xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
-    }
+    xgen__EmitOpCode8WithInfo(Out, 0x8b, &EmitInfo);
 }
 
-xgen_proc void xgen_MovReg32MemReg64(xgen_out* Out, xgen_reg32 Dest, xgen_reg64 Source)
+xgen_proc void xgen_MovReg32Mem(xgen_out* Out, xgen_reg32 Dest, xgen_mem* Source)
 {
-    xgen_bool32 ExtendedDest   = (Dest   >= 8);
-    xgen_bool32 ExtendedSource = (Source >= 8);
-    xgen_bool32 ShouldEmitREX  = ExtendedDest || ExtendedSource;
-    xgen_bool32 ShouldUseSIB   = ((Source & 0x7) == 4) || ((Source & 0x7) == 5);
+    xgen_Assert(Dest < xgen_RegCount32, "Invalid 32-bit register");
 
-    xgen_u8 REX = xgen__REX(ExtendedSource, 0, ExtendedDest, 0);
-
-    if (ShouldEmitREX)
-        xgen__Emit8(Out, REX);
-
-    xgen__Emit8(Out, 0x8b);
-
-    if ((Source & 0x7) == 5)
-    {
-        xgen__Emit8(Out, xgen__ModRM(0x4, Dest & 0x7, 0x01));
-        xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
-        xgen__Emit8(Out, 0x00);
-    }
-    else
-    {
-        xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x00));
-
-        if (ShouldUseSIB)
-            xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
-    }
+    xgen__emit_info EmitInfo = {0};
+    xgen__GetEmitInfoRegMem(&EmitInfo, Dest, Source);
+    xgen__EmitOpCode8WithInfo(Out, 0x8b, &EmitInfo);
 }
 
-xgen_proc void xgen_MovReg64MemReg64(xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source)
+xgen_proc void xgen_MovReg64Mem(xgen_out* Out, xgen_reg64 Dest, xgen_mem* Source)
 {
-    xgen_bool32 ExtendedDest   = (Dest   >= 8);
-    xgen_bool32 ExtendedSource = (Source >= 8);
-    xgen_bool32 ShouldUseSIB   = ((Source & 0x7) == 4) || ((Source & 0x7) == 5);
+    xgen_Assert(Dest < xgen_RegCount64, "Invalid 64-bit register");
 
-    xgen__Emit8(Out, xgen__REX(ExtendedSource, 0, ExtendedDest, 1));
-    xgen__Emit8(Out, 0x8b);
+    xgen__emit_info EmitInfo = {0};
+    xgen__GetEmitInfoRegMem(&EmitInfo, Dest, Source);
 
-    if ((Source & 0x7) == 5)
-    {
-        xgen__Emit8(Out, xgen__ModRM(0x4, Dest & 0x7, 0x01));
-        xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
-        xgen__Emit8(Out, 0x00);
-    }
-    else
-    {
-        xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x00));
+    EmitInfo.EmitFlags  |= xgen__EMIT_FLAG_REX;
+    EmitInfo.REX        |= xgen__REX(0, 0, 0, 1);
 
-        if (ShouldUseSIB)
-            xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
-    }
+    xgen__EmitOpCode8WithInfo(Out, 0x8b, &EmitInfo);
 }
 
 /* RET instructions */
