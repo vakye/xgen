@@ -21,6 +21,8 @@ void EntryPoint(void)
         .BufferSize = sizeof(CodeBuffer),
     });
 
+    /* MOV(reg, imm) dump */
+
     for (xgen_reg8 Reg = 0; Reg < xgen_RegCount8; Reg++)
         xgen_MovReg8Imm8(&Out, Reg, 0xde);
 
@@ -32,6 +34,24 @@ void EntryPoint(void)
 
     for (xgen_reg64 Reg = 0; Reg < xgen_RegCount64; Reg++)
         xgen_MovReg64Imm64(&Out, Reg, 0xdeadbeefdeadbeef);
+
+    /* MOV(reg, reg) dump */
+
+    for (xgen_reg8 Dest = 0; Dest < xgen_RegCount8; Dest++)
+        for (xgen_reg8 Source = 0; Source < xgen_RegCount8; Source++)
+            xgen_MovReg8Reg8(&Out, Dest, Source);
+
+    for (xgen_reg16 Dest = 0; Dest < xgen_RegCount16; Dest++)
+        for (xgen_reg16 Source = 0; Source < xgen_RegCount16; Source++)
+            xgen_MovReg16Reg16(&Out, Dest, Source);
+
+    for (xgen_reg32 Dest = 0; Dest < xgen_RegCount32; Dest++)
+        for (xgen_reg32 Source = 0; Source < xgen_RegCount32; Source++)
+            xgen_MovReg32Reg32(&Out, Dest, Source);
+
+    for (xgen_reg64 Dest = 0; Dest < xgen_RegCount64; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg64Reg64(&Out, Dest, Source);
 
     xgen_Ret(&Out);
 

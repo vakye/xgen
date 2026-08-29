@@ -47,6 +47,19 @@ typedef enum xgen_reg8
     xgen_CH     = 5,
     xgen_DH     = 6,
     xgen_BH     = 7,
+
+    /* If an 8-bit instruction contains one of the registers above this point 
+     * then the x86_64 REX prefix is used, meaning that any AH, CH, DH, and BH
+     * register automatically turns into SPL, BPL, SIL, and DIL respectively.
+     * For example:
+     *
+     *          xgen_MovReg8Reg8(xgen_R8B, xgen_AH)
+     *
+     * will actually generate `mov r8b, spl` instead of `mov r8b, ah`.
+     *
+     * !!! Please be mindful of this x86_64 quirk when generating 8-bit instructions !!!
+     */
+
     xgen_R8B    = 8,
     xgen_R9B    = 9,
     xgen_R10B   = 10,
@@ -56,7 +69,9 @@ typedef enum xgen_reg8
     xgen_R14B   = 14,
     xgen_R15B   = 15,
 
-    /* Not the actual register encoding */
+    /* Not the actual register encoding index, but are xgen exclusive
+     * indices for the code generator to recognize them.
+     */
     xgen_SPL    = 16,
     xgen_BPL    = 17,
     xgen_SIL    = 18,
@@ -146,12 +161,19 @@ xgen_proc void          xgen_EndGenerating      (xgen_out* Out);
 xgen_proc xgen_usize    xgen_GetGeneratedSize   (xgen_out* Out);
 xgen_proc xgen_usize    xgen_GetTotalSize       (xgen_out* Out);
 
-/* MOV instructions */
+/* MOV(reg, imm) instructions */
 
 xgen_proc void          xgen_MovReg8Imm8        (xgen_out* Out, xgen_reg8  Reg, xgen_u8  Imm8);
 xgen_proc void          xgen_MovReg16Imm16      (xgen_out* Out, xgen_reg16 Reg, xgen_u16 Imm16);
 xgen_proc void          xgen_MovReg32Imm32      (xgen_out* Out, xgen_reg32 Reg, xgen_u32 Imm32);
 xgen_proc void          xgen_MovReg64Imm64      (xgen_out* Out, xgen_reg64 Reg, xgen_u64 Imm64);
+
+/* MOV(reg, reg) instructions */
+
+xgen_proc void          xgen_MovReg8Reg8        (xgen_out* Out, xgen_reg8  Dest, xgen_reg8  Source);
+xgen_proc void          xgen_MovReg16Reg16      (xgen_out* Out, xgen_reg16 Dest, xgen_reg16 Source);
+xgen_proc void          xgen_MovReg32Reg32      (xgen_out* Out, xgen_reg32 Dest, xgen_reg32 Source);
+xgen_proc void          xgen_MovReg64Reg64      (xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source);
 
 /* RET instructions */
 
@@ -228,7 +250,7 @@ xgen_proc void xgen__Emit64(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out
 #define xgen__ModRM(Mode, Reg, RM) \
     (((Mode) << 6) | ((Reg) << 3) | (RM))
 
-/* MOV instructions */
+/* MOV(reg, imm) instructions */
 
 xgen_proc void xgen_MovReg8Imm8(xgen_out* Out, xgen_reg8  Reg, xgen_u8  Imm8)
 {
@@ -273,6 +295,75 @@ xgen_proc void xgen_MovReg64Imm64(xgen_out* Out, xgen_reg64 Reg, xgen_u64 Imm64)
     xgen__Emit8 (Out, xgen__REX(ExtendedReg, 0, 0, 1));
     xgen__Emit8 (Out, 0xb8 + (Reg & 0x7));
     xgen__Emit64(Out, Imm64);
+}
+
+/* MOV(reg, reg) instructions */
+
+xgen_proc void xgen_MovReg8Reg8(xgen_out* Out, xgen_reg8  Dest, xgen_reg8  Source)
+{
+    xgen_bool32 ExtendedDest   = (Dest   >= 8);
+    xgen_bool32 ExtendedSource = (Source >= 8);
+    xgen_bool32 ShouldEmitREX  = ExtendedDest || ExtendedSource;
+
+    if (Dest >= 16)
+    {
+        ExtendedDest = xgen_FALSE;
+        Dest -= 12;
+    }
+
+    if (Source >= 16)
+    {
+        ExtendedSource = xgen_FALSE;
+        Source -= 12;
+    }
+
+    xgen_u8 REX = xgen__REX(ExtendedSource, 0, ExtendedDest, 0);
+
+    if (ShouldEmitREX)
+        xgen__Emit8(Out, REX);
+
+    xgen__Emit8(Out, 0x8a);
+    xgen__Emit8(Out, xgen__ModRM(0x3, Dest & 0x7, Source & 0x7));
+}
+
+xgen_proc void xgen_MovReg16Reg16(xgen_out* Out, xgen_reg16 Dest, xgen_reg16 Source)
+{
+    xgen_bool32 ExtendedDest   = (Dest   >= 8);
+    xgen_bool32 ExtendedSource = (Source >= 8);
+
+    xgen_u8 REX = xgen__REX(ExtendedSource, 0, ExtendedDest, 0);
+
+    xgen__Emit8(Out, 0x66);
+
+    if (REX & 0x7)
+        xgen__Emit8(Out, REX);
+
+    xgen__Emit8(Out, 0x8b);
+    xgen__Emit8(Out, xgen__ModRM(0x3, Dest & 0x7, Source & 0x7));
+}
+
+xgen_proc void xgen_MovReg32Reg32(xgen_out* Out, xgen_reg32 Dest, xgen_reg32 Source)
+{
+    xgen_bool32 ExtendedDest   = (Dest   >= 8);
+    xgen_bool32 ExtendedSource = (Source >= 8);
+
+    xgen_u8 REX = xgen__REX(ExtendedSource, 0, ExtendedDest, 0);
+
+    if (REX & 0x7)
+        xgen__Emit8(Out, REX);
+
+    xgen__Emit8(Out, 0x8b);
+    xgen__Emit8(Out, xgen__ModRM(0x3, Dest & 0x7, Source & 0x7));
+}
+
+xgen_proc void xgen_MovReg64Reg64(xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source)
+{
+    xgen_bool32 ExtendedDest   = (Dest   >= 8);
+    xgen_bool32 ExtendedSource = (Source >= 8);
+
+    xgen__Emit8(Out, xgen__REX(ExtendedSource, 0, ExtendedDest, 1));
+    xgen__Emit8(Out, 0x8b);
+    xgen__Emit8(Out, xgen__ModRM(0x3, Dest & 0x7, Source & 0x7));
 }
 
 /* RET instructions */
