@@ -21,7 +21,16 @@ void EntryPoint(void)
         .BufferSize = sizeof(CodeBuffer),
     });
 
-    for (xgen_reg64 Reg = 0; Reg < xgen_RegCount; Reg++)
+    for (xgen_reg8 Reg = 0; Reg < xgen_RegCount8; Reg++)
+        xgen_MovReg8Imm8(&Out, Reg, 0xde);
+
+    for (xgen_reg16 Reg = 0; Reg < xgen_RegCount16; Reg++)
+        xgen_MovReg16Imm16(&Out, Reg, 0xdead);
+
+    for (xgen_reg32 Reg = 0; Reg < xgen_RegCount32; Reg++)
+        xgen_MovReg32Imm32(&Out, Reg, 0xdeadbeef);
+
+    for (xgen_reg64 Reg = 0; Reg < xgen_RegCount64; Reg++)
         xgen_MovReg64Imm64(&Out, Reg, 0xdeadbeefdeadbeef);
 
     xgen_Ret(&Out);

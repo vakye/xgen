@@ -2,6 +2,8 @@
 #ifndef __XGEN_H__
 #define __XGEN_H__ (1)
 
+/* Types */
+
 #if !defined(XGEN_ALREADY_DEFINED_TYPES)
 #   define xgen_s8      signed char
 #   define xgen_s16     signed short
@@ -15,6 +17,16 @@
 #   define xgen_usize   xgen_u64
 #endif
 
+#define xgen_bool8      xgen_u8
+#define xgen_bool32     xgen_u32
+
+/* Constants */
+
+#define xgen_TRUE   (1)
+#define xgen_FALSE  (0)
+
+/* Macros and keywords */
+
 #if !defined(xgen_proc)
 #   define  xgen_proc   static
 #endif
@@ -23,13 +35,79 @@
 #   define  xgen_Assert(...)
 #endif
 
-#define xgen_bool8      xgen_u8
-#define xgen_bool32     xgen_u32
+/* Registers */
 
-#define xgen_TRUE   (1)
-#define xgen_FALSE  (0)
+typedef enum xgen_reg8
+{
+    xgen_AL     = 0,
+    xgen_CL     = 1,
+    xgen_DL     = 2,
+    xgen_BL     = 3,
+    xgen_AH     = 4,
+    xgen_CH     = 5,
+    xgen_DH     = 6,
+    xgen_BH     = 7,
+    xgen_R8B    = 8,
+    xgen_R9B    = 9,
+    xgen_R10B   = 10,
+    xgen_R11B   = 11,
+    xgen_R12B   = 12,
+    xgen_R13B   = 13,
+    xgen_R14B   = 14,
+    xgen_R15B   = 15,
 
-#define xgen_RegCount (16)
+    /* Not the actual register encoding */
+    xgen_SPL    = 16,
+    xgen_BPL    = 17,
+    xgen_SIL    = 18,
+    xgen_DIL    = 19,
+
+    xgen_RegCount8,
+} xgen_reg8;
+
+typedef enum xgen_reg16
+{
+    xgen_AX     = 0,
+    xgen_CX     = 1,
+    xgen_DX     = 2,
+    xgen_BX     = 3,
+    xgen_SP     = 4,
+    xgen_BP     = 5,
+    xgen_SI     = 6,
+    xgen_DI     = 7,
+    xgen_R8W    = 8,
+    xgen_R9W    = 9,
+    xgen_R10W   = 10,
+    xgen_R11W   = 11,
+    xgen_R12W   = 12,
+    xgen_R13W   = 13,
+    xgen_R14W   = 14,
+    xgen_R15W   = 15,
+
+    xgen_RegCount16,
+} xgen_reg16;
+
+typedef enum xgen_reg32
+{
+    xgen_EAX    = 0,
+    xgen_ECX    = 1,
+    xgen_EDX    = 2,
+    xgen_EBX    = 3,
+    xgen_ESP    = 4,
+    xgen_EBP    = 5,
+    xgen_ESI    = 6,
+    xgen_EDI    = 7,
+    xgen_R8D    = 8,
+    xgen_R9D    = 9,
+    xgen_R10D   = 10,
+    xgen_R11D   = 11,
+    xgen_R12D   = 12,
+    xgen_R13D   = 13,
+    xgen_R14D   = 14,
+    xgen_R15D   = 15,
+
+    xgen_RegCount32,
+} xgen_reg32;
 
 typedef enum xgen_reg64
 {
@@ -49,7 +127,11 @@ typedef enum xgen_reg64
     xgen_R13 = 13,
     xgen_R14 = 14,
     xgen_R15 = 15,
+
+    xgen_RegCount64,
 } xgen_reg64;
+
+/* General */
 
 typedef struct xgen_out xgen_out;
 
@@ -64,10 +146,22 @@ xgen_proc void          xgen_EndGenerating      (xgen_out* Out);
 xgen_proc xgen_usize    xgen_GetGeneratedSize   (xgen_out* Out);
 xgen_proc xgen_usize    xgen_GetTotalSize       (xgen_out* Out);
 
+/* MOV instructions */
+
+xgen_proc void          xgen_MovReg8Imm8        (xgen_out* Out, xgen_reg8  Reg, xgen_u8  Imm8);
+xgen_proc void          xgen_MovReg16Imm16      (xgen_out* Out, xgen_reg16 Reg, xgen_u16 Imm16);
+xgen_proc void          xgen_MovReg32Imm32      (xgen_out* Out, xgen_reg32 Reg, xgen_u32 Imm32);
 xgen_proc void          xgen_MovReg64Imm64      (xgen_out* Out, xgen_reg64 Reg, xgen_u64 Imm64);
+
+/* RET instructions */
+
 xgen_proc void          xgen_Ret                (xgen_out* Out);
 
+/* Implementation */
+
 #if defined(XGEN_IMPLEMENTATION)
+
+/* General */
 
 struct xgen_out
 {
@@ -99,6 +193,8 @@ xgen_proc xgen_usize xgen_GetTotalSize(xgen_out* Out)
     return (Out->TotalSize);
 }
 
+/* Emit */
+
 xgen_proc void xgen__EmitBytes(xgen_out* Out, void* Data, xgen_usize Size)
 {
     if (Out->BufferUsed + Size <= Out->BufferSize)
@@ -124,30 +220,62 @@ xgen_proc void xgen__Emit48(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out
 xgen_proc void xgen__Emit56(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 7); }
 xgen_proc void xgen__Emit64(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 8); }
 
+/* Construction macros */
+
 #define xgen__REX(B, X, R, W) \
     (0x40 | (B) | ((X) << 1) | ((R) << 2) | ((W) << 3))
 
 #define xgen__ModRM(Mode, Reg, RM) \
     (((Mode) << 6) | ((Reg) << 3) | (RM))
 
-#define xgen__REX_OpCode8(Out, REX, OpCode8) \
-    xgen__Emit16(Out, (REX) | ((OpCode8) << 8))
+/* MOV instructions */
 
-#define xgen__REX_OpCode8_ModRM(Out, REX, OpCode8, ModRM) \
-    xgen__Emit24(Out, (REX) | ((OpCode8) << 8) | ((ModRM) << 16))
+xgen_proc void xgen_MovReg8Imm8(xgen_out* Out, xgen_reg8  Reg, xgen_u8  Imm8)
+{
+    if (Reg >= 16)
+    {
+        xgen__Emit8(Out, xgen__REX(0, 0, 0, 0));
+        Reg -= 12;
+    }
+    else if (Reg >= 8)
+    {
+        xgen__Emit8(Out, xgen__REX(1, 0, 0, 0));
+    }
+
+    xgen__Emit8(Out, 0xb0 + (Reg & 0x7));
+    xgen__Emit8(Out, Imm8);
+}
+
+xgen_proc void xgen_MovReg16Imm16(xgen_out* Out, xgen_reg16 Reg, xgen_u16 Imm16)
+{
+    xgen__Emit8 (Out, 0x66);
+
+    if (Reg >= 8)
+        xgen__Emit8(Out, xgen__REX(1, 0, 0, 0));
+
+    xgen__Emit8 (Out, 0xb8 + (Reg & 0x7));
+    xgen__Emit16(Out, Imm16);
+}
+
+xgen_proc void xgen_MovReg32Imm32(xgen_out* Out, xgen_reg32 Reg, xgen_u32 Imm32)
+{
+    if (Reg >= 8)
+        xgen__Emit8(Out, xgen__REX(1, 0, 0, 0));
+
+    xgen__Emit8 (Out, 0xb8 + (Reg & 0x7));
+    xgen__Emit32(Out, Imm32);
+}
 
 xgen_proc void xgen_MovReg64Imm64(xgen_out* Out, xgen_reg64 Reg, xgen_u64 Imm64)
 {
     xgen_bool32 ExtendedReg = (Reg >= 8);
 
-    xgen__REX_OpCode8(
-        Out,
-        xgen__REX(ExtendedReg, 0, 0, 1),
-        0xb8 + (Reg & 0x7)
-    );
-
+    xgen__Emit8 (Out, xgen__REX(ExtendedReg, 0, 0, 1));
+    xgen__Emit8 (Out, 0xb8 + (Reg & 0x7));
     xgen__Emit64(Out, Imm64);
 }
+
+/* RET instructions */
 
 xgen_proc void xgen_Ret(xgen_out* Out)
 {
