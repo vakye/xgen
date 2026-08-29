@@ -21,6 +21,9 @@ void EntryPoint(void)
         .BufferSize = sizeof(CodeBuffer),
     });
 
+    for (xgen_reg64 Reg = 0; Reg < xgen_RegCount; Reg++)
+        xgen_MovReg64Imm64(&Out, Reg, 0xdeadbeefdeadbeef);
+
     xgen_Ret(&Out);
 
     xgen_EndGenerating(&Out);
