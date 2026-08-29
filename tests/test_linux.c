@@ -53,6 +53,26 @@ void EntryPoint(void)
         for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
             xgen_MovReg64Reg64(&Out, Dest, Source);
 
+    /* MOV(reg, mem_reg) dump */
+
+    for (xgen_reg8 Dest = 0; Dest < xgen_RegCount8; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg8MemReg64(&Out, Dest, Source);
+
+    for (xgen_reg16 Dest = 0; Dest < xgen_RegCount16; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg16MemReg64(&Out, Dest, Source);
+
+    for (xgen_reg32 Dest = 0; Dest < xgen_RegCount32; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg32MemReg64(&Out, Dest, Source);
+
+    for (xgen_reg64 Dest = 0; Dest < xgen_RegCount64; Dest++)
+        for (xgen_reg64 Source = 0; Source < xgen_RegCount64; Source++)
+            xgen_MovReg64MemReg64(&Out, Dest, Source);
+
+    /* RET dump */
+
     xgen_Ret(&Out);
 
     xgen_EndGenerating(&Out);

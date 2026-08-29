@@ -162,6 +162,9 @@ xgen_proc xgen_usize    xgen_GetGeneratedSize   (xgen_out* Out);
 xgen_proc xgen_usize    xgen_GetTotalSize       (xgen_out* Out);
 
 /* MOV(reg, imm) instructions */
+/* Example:
+ *      xgen_MovReg64Imm64(Out, xgen_RAX, 100) => "mov rax, 100"
+ */
 
 xgen_proc void          xgen_MovReg8Imm8        (xgen_out* Out, xgen_reg8  Reg, xgen_u8  Imm8);
 xgen_proc void          xgen_MovReg16Imm16      (xgen_out* Out, xgen_reg16 Reg, xgen_u16 Imm16);
@@ -169,13 +172,29 @@ xgen_proc void          xgen_MovReg32Imm32      (xgen_out* Out, xgen_reg32 Reg, 
 xgen_proc void          xgen_MovReg64Imm64      (xgen_out* Out, xgen_reg64 Reg, xgen_u64 Imm64);
 
 /* MOV(reg, reg) instructions */
+/* Example:
+ *      xgen_MovReg32Reg32(Out, xgen_RAX, xgen_RCX) => "mov rax, rcx"
+ */
 
 xgen_proc void          xgen_MovReg8Reg8        (xgen_out* Out, xgen_reg8  Dest, xgen_reg8  Source);
 xgen_proc void          xgen_MovReg16Reg16      (xgen_out* Out, xgen_reg16 Dest, xgen_reg16 Source);
 xgen_proc void          xgen_MovReg32Reg32      (xgen_out* Out, xgen_reg32 Dest, xgen_reg32 Source);
 xgen_proc void          xgen_MovReg64Reg64      (xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source);
 
+/* MOV(reg, mem_reg) instructions */
+/* Example:
+ *      xgen_MovReg32MemReg64(Out, xgen_EAX, xgen_RCX) => "mov eax, [rcx]"
+ */
+
+xgen_proc void          xgen_MovReg8MemReg64    (xgen_out* Out, xgen_reg8  Dest, xgen_reg64 Source);
+xgen_proc void          xgen_MovReg16MemReg64   (xgen_out* Out, xgen_reg16 Dest, xgen_reg64 Source);
+xgen_proc void          xgen_MovReg32MemReg64   (xgen_out* Out, xgen_reg32 Dest, xgen_reg64 Source);
+xgen_proc void          xgen_MovReg64MemReg64   (xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source);
+
 /* RET instructions */
+/* Example:
+ *      xgen_Ret(Out) => "ret"
+ */
 
 xgen_proc void          xgen_Ret                (xgen_out* Out);
 
@@ -242,13 +261,16 @@ xgen_proc void xgen__Emit48(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out
 xgen_proc void xgen__Emit56(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 7); }
 xgen_proc void xgen__Emit64(xgen_out* Out, xgen_u64 Value) { xgen__EmitBytes(Out, &Value, 8); }
 
-/* Construction macros */
+/* Construction macros. Least significant bits goes first. */
 
 #define xgen__REX(B, X, R, W) \
     (0x40 | (B) | ((X) << 1) | ((R) << 2) | ((W) << 3))
 
-#define xgen__ModRM(Mode, Reg, RM) \
-    (((Mode) << 6) | ((Reg) << 3) | (RM))
+#define xgen__ModRM(RM, Reg, Mode) \
+    ((RM) | ((Reg) << 3) | ((Mode) << 6))
+
+#define xgen__SIB(Base, Index, ScaleMode) \
+    ((Base) | ((Index) << 3) | ((ScaleMode) << 6))
 
 /* MOV(reg, imm) instructions */
 
@@ -299,7 +321,7 @@ xgen_proc void xgen_MovReg64Imm64(xgen_out* Out, xgen_reg64 Reg, xgen_u64 Imm64)
 
 /* MOV(reg, reg) instructions */
 
-xgen_proc void xgen_MovReg8Reg8(xgen_out* Out, xgen_reg8  Dest, xgen_reg8  Source)
+xgen_proc void xgen_MovReg8Reg8(xgen_out* Out, xgen_reg8 Dest, xgen_reg8 Source)
 {
     xgen_bool32 ExtendedDest   = (Dest   >= 8);
     xgen_bool32 ExtendedSource = (Source >= 8);
@@ -323,7 +345,7 @@ xgen_proc void xgen_MovReg8Reg8(xgen_out* Out, xgen_reg8  Dest, xgen_reg8  Sourc
         xgen__Emit8(Out, REX);
 
     xgen__Emit8(Out, 0x8a);
-    xgen__Emit8(Out, xgen__ModRM(0x3, Dest & 0x7, Source & 0x7));
+    xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x3));
 }
 
 xgen_proc void xgen_MovReg16Reg16(xgen_out* Out, xgen_reg16 Dest, xgen_reg16 Source)
@@ -339,7 +361,7 @@ xgen_proc void xgen_MovReg16Reg16(xgen_out* Out, xgen_reg16 Dest, xgen_reg16 Sou
         xgen__Emit8(Out, REX);
 
     xgen__Emit8(Out, 0x8b);
-    xgen__Emit8(Out, xgen__ModRM(0x3, Dest & 0x7, Source & 0x7));
+    xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x3));
 }
 
 xgen_proc void xgen_MovReg32Reg32(xgen_out* Out, xgen_reg32 Dest, xgen_reg32 Source)
@@ -353,7 +375,7 @@ xgen_proc void xgen_MovReg32Reg32(xgen_out* Out, xgen_reg32 Dest, xgen_reg32 Sou
         xgen__Emit8(Out, REX);
 
     xgen__Emit8(Out, 0x8b);
-    xgen__Emit8(Out, xgen__ModRM(0x3, Dest & 0x7, Source & 0x7));
+    xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x3));
 }
 
 xgen_proc void xgen_MovReg64Reg64(xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source)
@@ -363,7 +385,128 @@ xgen_proc void xgen_MovReg64Reg64(xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Sou
 
     xgen__Emit8(Out, xgen__REX(ExtendedSource, 0, ExtendedDest, 1));
     xgen__Emit8(Out, 0x8b);
-    xgen__Emit8(Out, xgen__ModRM(0x3, Dest & 0x7, Source & 0x7));
+    xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x3));
+}
+
+/* MOV(reg, mem_reg) instructions */
+
+xgen_proc void xgen_MovReg8MemReg64(xgen_out* Out, xgen_reg8 Dest, xgen_reg64 Source)
+{
+    xgen_bool32 ExtendedDest   = (Dest   >= 8);
+    xgen_bool32 ExtendedSource = (Source >= 8);
+    xgen_bool32 ShouldEmitREX  = ExtendedDest || ExtendedSource;
+    xgen_bool32 ShouldUseSIB   = ((Source & 0x7) == 4) || ((Source & 0x7) == 5);
+
+    if (Dest >= 16)
+    {
+        ExtendedDest = xgen_FALSE;
+        Dest -= 12;
+    }
+
+    xgen_u8 REX = xgen__REX(ExtendedSource, 0, ExtendedDest, 0);
+
+    if (ShouldEmitREX)
+        xgen__Emit8(Out, REX);
+
+    xgen__Emit8(Out, 0x8a);
+
+    if ((Source & 0x7) == 5)
+    {
+        xgen__Emit8(Out, xgen__ModRM(0x4, Dest & 0x7, 0x01));
+        xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
+        xgen__Emit8(Out, 0x00);
+    }
+    else
+    {
+        xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x00));
+
+        if (ShouldUseSIB)
+            xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
+    }
+}
+
+xgen_proc void xgen_MovReg16MemReg64(xgen_out* Out, xgen_reg16 Dest, xgen_reg64 Source)
+{
+    xgen_bool32 ExtendedDest   = (Dest   >= 8);
+    xgen_bool32 ExtendedSource = (Source >= 8);
+    xgen_bool32 ShouldEmitREX  = ExtendedDest || ExtendedSource;
+    xgen_bool32 ShouldUseSIB   = ((Source & 0x7) == 4) || ((Source & 0x7) == 5);
+
+    xgen_u8 REX = xgen__REX(ExtendedSource, 0, ExtendedDest, 0);
+
+    xgen__Emit8(Out, 0x66);
+
+    if (ShouldEmitREX)
+        xgen__Emit8(Out, REX);
+
+    xgen__Emit8(Out, 0x8b);
+
+    if ((Source & 0x7) == 5)
+    {
+        xgen__Emit8(Out, xgen__ModRM(0x4, Dest & 0x7, 0x01));
+        xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
+        xgen__Emit8(Out, 0x00);
+    }
+    else
+    {
+        xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x00));
+
+        if (ShouldUseSIB)
+            xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
+    }
+}
+
+xgen_proc void xgen_MovReg32MemReg64(xgen_out* Out, xgen_reg32 Dest, xgen_reg64 Source)
+{
+    xgen_bool32 ExtendedDest   = (Dest   >= 8);
+    xgen_bool32 ExtendedSource = (Source >= 8);
+    xgen_bool32 ShouldEmitREX  = ExtendedDest || ExtendedSource;
+    xgen_bool32 ShouldUseSIB   = ((Source & 0x7) == 4) || ((Source & 0x7) == 5);
+
+    xgen_u8 REX = xgen__REX(ExtendedSource, 0, ExtendedDest, 0);
+
+    if (ShouldEmitREX)
+        xgen__Emit8(Out, REX);
+
+    xgen__Emit8(Out, 0x8b);
+
+    if ((Source & 0x7) == 5)
+    {
+        xgen__Emit8(Out, xgen__ModRM(0x4, Dest & 0x7, 0x01));
+        xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
+        xgen__Emit8(Out, 0x00);
+    }
+    else
+    {
+        xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x00));
+
+        if (ShouldUseSIB)
+            xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
+    }
+}
+
+xgen_proc void xgen_MovReg64MemReg64(xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source)
+{
+    xgen_bool32 ExtendedDest   = (Dest   >= 8);
+    xgen_bool32 ExtendedSource = (Source >= 8);
+    xgen_bool32 ShouldUseSIB   = ((Source & 0x7) == 4) || ((Source & 0x7) == 5);
+
+    xgen__Emit8(Out, xgen__REX(ExtendedSource, 0, ExtendedDest, 1));
+    xgen__Emit8(Out, 0x8b);
+
+    if ((Source & 0x7) == 5)
+    {
+        xgen__Emit8(Out, xgen__ModRM(0x4, Dest & 0x7, 0x01));
+        xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
+        xgen__Emit8(Out, 0x00);
+    }
+    else
+    {
+        xgen__Emit8(Out, xgen__ModRM(Source & 0x7, Dest & 0x7, 0x00));
+
+        if (ShouldUseSIB)
+            xgen__Emit8(Out, xgen__SIB(Source & 0x7, 0x4, 0x0));
+    }
 }
 
 /* RET instructions */
