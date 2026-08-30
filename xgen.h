@@ -25,6 +25,9 @@
 #define xgen_TRUE   (1)
 #define xgen_FALSE  (0)
 
+#define xgen_S32_MIN ((xgen_s32)(-2147483648))
+#define xgen_S32_MAX ((xgen_s32)(+2147483647))
+
 /* Macros and keywords */
 
 #if !defined(xgen_proc)
@@ -49,19 +52,6 @@ typedef enum xgen_reg8
     xgen_CH     = 5,
     xgen_DH     = 6,
     xgen_BH     = 7,
-
-    /* If an 8-bit instruction contains one of the registers above this point 
-     * then the x86_64 REX prefix is used, meaning that any AH, CH, DH, and BH
-     * register automatically turns into SPL, BPL, SIL, and DIL respectively.
-     * For example:
-     *
-     *          xgen_MovReg8Reg8(xgen_R8B, xgen_AH)
-     *
-     * will actually generate `mov r8b, spl` instead of `mov r8b, ah`.
-     *
-     * !!! Please be mindful of this x86_64 quirk when generating 8-bit instructions !!!
-     */
-
     xgen_R8B    = 8,
     xgen_R9B    = 9,
     xgen_R10B   = 10,
@@ -148,16 +138,57 @@ typedef enum xgen_reg64
     xgen_RegCount64,
 } xgen_reg64;
 
+/* Labels and relocations:
+ *      + Some x86_64 instructions can compute offsets to memory addresses using
+ *        a signed 32-bit integer displacement. For example, the instruction
+ *              mov rax, [rip - 0x7f]
+ *        computes a memory address using the instruction pointer and the offset
+ *        -0x7f. xgen uses xgen_label and xgen_rel32 to generate such instructions.
+ *
+ *      + xgen_label represents the target memory address, while xgen_rel32
+ *        represents the offset displacement that needs to be computed. At the
+ *        end of code generation, xgen will receive all xgen_rel32 entries
+ *        from the user, and will proceed to compute and write in all necessary
+ *        displacements in the code buffer.
+ */
+
+typedef enum xgen_label_kind
+{
+    xgen_LABEL_KIND_NONE    = 0,        /* Laben not yet specified */
+    xgen_LABEL_KIND_OFFSET  = 1,        /* Offset within code buffer */
+    xgen_LABEL_KIND_ADDRESS = 2,        /* Raw memory address */
+} xgen_label_kind;
+
+typedef struct xgen_label
+{
+    xgen_label_kind Kind;
+    union
+    {
+        xgen_usize  Offset;
+        void*       Address;
+    };
+} xgen_label;
+
+typedef struct xgen_rel32
+{
+    xgen_label* Target;   /* Target label to perform compute an offset to */
+    xgen_usize  Offset;   /* Offset within code buffer to REL32 displacement */
+} xgen_rel32;
+
+// Functions that work with labels and relocations are detailed below
+
 /* Memory operand encoding */
 
 typedef enum xgen_mem_kind
 {
-    xgen_MEM_KIND_REG = 0,
-    xgen_MEM_KIND_REG_DISP8,
-    xgen_MEM_KIND_REG_DISP32,
-    xgen_MEM_KIND_SIB,
-    xgen_MEM_KIND_SIB_DISP8,
-    xgen_MEM_KIND_SIB_DISP32,
+    xgen_MEM_KIND_REG = 0,              /* MemoryAddress = Reg64 */
+    xgen_MEM_KIND_REG_DISP8,            /* MemoryAddress = Reg64 + Disp8 */
+    xgen_MEM_KIND_REG_DISP32,           /* MemoryAddress = Reg64 + Disp32 */
+    xgen_MEM_KIND_SIB,                  /* MemoryAddress = BaseReg64 + IndexReg64*Scale */
+    xgen_MEM_KIND_SIB_DISP8,            /* MemoryAddress = BaseReg64 + IndexReg64*Scale + Disp8 */
+    xgen_MEM_KIND_SIB_DISP32,           /* MemoryAddress = BaseReg64 + IndexReg64*Scale + Disp32 */
+    xgen_MEM_KIND_REG_SCALE_DISP32,     /* MemoryAddress = Reg64*Scale + Disp32 */
+    xgen_MEM_KIND_RIP_REL32,            /* MemoryAddress = InstructionPointer + Rel32 */
 } xgen_mem_kind;
 
 typedef enum xgen_sib_scale
@@ -190,18 +221,21 @@ typedef struct xgen_mem
     {
         xgen_s8 Disp8;
         xgen_s32 Disp32;
+        xgen_rel32* Rel32;
     };
 } xgen_mem;
 
-#define xgen_MemReg(R)                  &(xgen_mem){.Kind = xgen_MEM_KIND_REG,          .Reg = R}
-#define xgen_MemRegDisp8(R, D)          &(xgen_mem){.Kind = xgen_MEM_KIND_REG_DISP8,    .Reg = R, .Disp8 = D}
-#define xgen_MemRegDisp32(R, D)         &(xgen_mem){.Kind = xgen_MEM_KIND_REG_DISP32,   .Reg = R, .Disp32 = D}
+#define xgen_MemReg(R)                      &(xgen_mem){.Kind = xgen_MEM_KIND_REG,                  .Reg = R}
+#define xgen_MemRegDisp8(R, D)              &(xgen_mem){.Kind = xgen_MEM_KIND_REG_DISP8,            .Reg = R, .Disp8 = D}
+#define xgen_MemRegDisp32(R, D)             &(xgen_mem){.Kind = xgen_MEM_KIND_REG_DISP32,           .Reg = R, .Disp32 = D}
 
-#define xgen_MemSib(B, I, S)            &(xgen_mem){.Kind = xgen_MEM_KIND_SIB,          .Sib = {B, I, S}}
-#define xgen_MemSibDisp8(B, I, S, D)    &(xgen_mem){.Kind = xgen_MEM_KIND_SIB_DISP8,    .Sib = {B, I, S}, .Disp8 = D}
-#define xgen_MemSibDisp32(B, I, S, D)   &(xgen_mem){.Kind = xgen_MEM_KIND_SIB_DISP32,   .Sib = {B, I, S}, .Disp32 = D}
+#define xgen_MemSib(B, I, S)                &(xgen_mem){.Kind = xgen_MEM_KIND_SIB,                  .Sib = {B, I, S}}
+#define xgen_MemSibDisp8(B, I, S, D)        &(xgen_mem){.Kind = xgen_MEM_KIND_SIB_DISP8,            .Sib = {B, I, S}, .Disp8 = D}
+#define xgen_MemSibDisp32(B, I, S, D)       &(xgen_mem){.Kind = xgen_MEM_KIND_SIB_DISP32,           .Sib = {B, I, S}, .Disp32 = D}
 
-#define xgen_MemRipDisp32(D)            &(xgen_mem){.Kind = xgen_MEM_KIND_RIP_DISP32,   .Disp32 = D}
+#define xgen_MemRegScaleDisp32(R, S, D)     &(xgen_mem){.Kind = xgen_MEM_KIND_REG_SCALE_DISP32,     .Sib = {0, R, S}, .Disp32 = D}
+
+#define xgen_MemRipRel32(PointerToRel32)    &(xgen_mem){.Kind = xgen_MEM_KIND_RIP_REL32,            .Rel32 = PointerToRel32}
 
 /* General */
 
@@ -213,37 +247,50 @@ typedef struct xgen_begin_info
     xgen_usize  BufferSize;
 } xgen_begin_info;
 
-xgen_proc void       xgen_BeginGenerating    (xgen_out* Out, xgen_begin_info* Info);
-xgen_proc void       xgen_EndGenerating      (xgen_out* Out);
-xgen_proc xgen_usize xgen_GetGeneratedSize   (xgen_out* Out);
-xgen_proc xgen_usize xgen_GetTotalSize       (xgen_out* Out);
+xgen_proc void       xgen_BeginGenerating   (xgen_out* Out, xgen_begin_info* Info);    /* Begin generating code */
+xgen_proc void       xgen_EndGenerating     (xgen_out* Out);                           /* End generating code */
+xgen_proc xgen_usize xgen_GetGeneratedSize  (xgen_out* Out);                           /* Get amount of bytes already emitted to buffer. */
+xgen_proc xgen_usize xgen_GetTotalSize      (xgen_out* Out);                           /* Get total bytes emitted. May be larger than buffer size */
+xgen_proc void       xgen_SetCodeBase       (xgen_out* Out, void* BaseAddress);        /* Specifies base address for code. Once specified, labels containing raw memory addresses can be resolved. */
+xgen_proc void       xgen_CopyCodeTo        (xgen_out* Out, void* Dest);                /* Copy generated code to a user-specified memory location */
+
+/* Label and relocations */
+
+#define xgen_LabelToBeSpecified()       (xgen_label){.Kind = xgen_LABEL_KIND_NONE}
+#define xgen_LabelToAddress(Pointer)    (xgen_label){.Kind = xgen_LABEL_KIND_ADDRESS, .Address = Pointer}
+#define xgen_Rel32To(PointerToLabel)    (xgen_rel32){.Target = PointerToLabel}
+
+xgen_proc void xgen_SpecifyLabelHere(xgen_out* Out, xgen_label* Label);  /* Places label at the current instruction pointer. May be larger than buffer size */
+xgen_proc void xgen_SpecifyLabelAddr(xgen_label* Label, void* Address); /* Specifies a label as referencing a particular memory address. */
+
+xgen_proc void xgen_ResolveRel32(xgen_out* Out, xgen_rel32* Rel32);     /* Resolves a rel32 relocation. Placed labels can be resolved as along as they're initialized with a valid offset. Memory address labels require a base address set with xgen_SetCodeBase(). */
 
 /* MOV instructions */
 
     /* MOV(reg, imm) instructions */
 
-    xgen_proc void xgen_MovReg8Imm8     (xgen_out* Out, xgen_reg8  Reg, xgen_u8  Imm8);
-    xgen_proc void xgen_MovReg16Imm16   (xgen_out* Out, xgen_reg16 Reg, xgen_u16 Imm16);
-    xgen_proc void xgen_MovReg32Imm32   (xgen_out* Out, xgen_reg32 Reg, xgen_u32 Imm32);
-    xgen_proc void xgen_MovReg64Imm64   (xgen_out* Out, xgen_reg64 Reg, xgen_u64 Imm64);
+    xgen_proc void xgen_MovReg8Imm8     (xgen_out* Out, xgen_reg8  Reg, xgen_u8  Imm8);         /* mov reg, imm8 */
+    xgen_proc void xgen_MovReg16Imm16   (xgen_out* Out, xgen_reg16 Reg, xgen_u16 Imm16);        /* mov reg, imm16 */
+    xgen_proc void xgen_MovReg32Imm32   (xgen_out* Out, xgen_reg32 Reg, xgen_u32 Imm32);        /* mov reg, imm32 */
+    xgen_proc void xgen_MovReg64Imm64   (xgen_out* Out, xgen_reg64 Reg, xgen_u64 Imm64);        /* mov reg, imm64 */
 
     /* MOV(reg, reg) instructions */
 
-    xgen_proc void xgen_MovReg8Reg8     (xgen_out* Out, xgen_reg8  Dest, xgen_reg8  Source);
-    xgen_proc void xgen_MovReg16Reg16   (xgen_out* Out, xgen_reg16 Dest, xgen_reg16 Source);
-    xgen_proc void xgen_MovReg32Reg32   (xgen_out* Out, xgen_reg32 Dest, xgen_reg32 Source);
-    xgen_proc void xgen_MovReg64Reg64   (xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source);
+    xgen_proc void xgen_MovReg8Reg8     (xgen_out* Out, xgen_reg8  Dest, xgen_reg8  Source);    /* mov dest_reg8, source_reg8 */
+    xgen_proc void xgen_MovReg16Reg16   (xgen_out* Out, xgen_reg16 Dest, xgen_reg16 Source);    /* mov dest_reg16, source_reg16 */
+    xgen_proc void xgen_MovReg32Reg32   (xgen_out* Out, xgen_reg32 Dest, xgen_reg32 Source);    /* mov dest_reg32, source_reg32 */
+    xgen_proc void xgen_MovReg64Reg64   (xgen_out* Out, xgen_reg64 Dest, xgen_reg64 Source);    /* mov dest_reg64, source_reg64 */
 
     /* MOV(reg, mem) instructions */
 
-    xgen_proc void xgen_MovReg8Mem      (xgen_out* Out, xgen_reg8  Dest, xgen_mem* Source);
-    xgen_proc void xgen_MovReg16Mem     (xgen_out* Out, xgen_reg16 Dest, xgen_mem* Source);
-    xgen_proc void xgen_MovReg32Mem     (xgen_out* Out, xgen_reg32 Dest, xgen_mem* Source);
-    xgen_proc void xgen_MovReg64Mem     (xgen_out* Out, xgen_reg64 Dest, xgen_mem* Source);
+    xgen_proc void xgen_MovReg8Mem      (xgen_out* Out, xgen_reg8  Dest, xgen_mem* Source);     /* mov dest_reg8,  byte  [source_addr64] */
+    xgen_proc void xgen_MovReg16Mem     (xgen_out* Out, xgen_reg16 Dest, xgen_mem* Source);     /* mov dest_reg16, word  [source_addr64] */
+    xgen_proc void xgen_MovReg32Mem     (xgen_out* Out, xgen_reg32 Dest, xgen_mem* Source);     /* mov dest_reg32, dword [source_addr64] */
+    xgen_proc void xgen_MovReg64Mem     (xgen_out* Out, xgen_reg64 Dest, xgen_mem* Source);     /* mov dest_reg64, qword [source_addr64] */
 
 /* RET instructions */
 
-xgen_proc void xgen_Ret(xgen_out* Out);
+    xgen_proc void xgen_Ret(xgen_out* Out); /* ret */
 
 /* Implementation */
 
@@ -257,6 +304,7 @@ struct xgen_out
     xgen_usize  BufferSize;     /* Maximum size of target output buffer. */
     xgen_usize  BufferUsed;     /* Bytes already emitted to target output buffer. */
     xgen_usize  TotalSize;      /* Total size of code emitted. May be larger than the target output buffer size. */
+    void*       BaseAddress;    /* Base address of code specified by user */
 };
 
 xgen_proc void xgen_BeginGenerating(xgen_out* Out, xgen_begin_info* Info)
@@ -267,8 +315,6 @@ xgen_proc void xgen_BeginGenerating(xgen_out* Out, xgen_begin_info* Info)
 
 xgen_proc void xgen_EndGenerating(xgen_out* Out)
 {
-    Out->BufferBase = 0;
-    Out->BufferSize = 0;
 }
 
 xgen_proc xgen_usize xgen_GetGeneratedSize(xgen_out* Out)
@@ -279,6 +325,78 @@ xgen_proc xgen_usize xgen_GetGeneratedSize(xgen_out* Out)
 xgen_proc xgen_usize xgen_GetTotalSize(xgen_out* Out)
 {
     return (Out->TotalSize);
+}
+
+xgen_proc void xgen_SetCodeBase(xgen_out* Out, void* BaseAddress)
+{
+    Out->BaseAddress = BaseAddress;
+}
+
+xgen_proc void xgen_CopyCodeTo(xgen_out* Out, void* DestInit)
+{
+    xgen_u8* Dest = (xgen_u8*)DestInit;
+    xgen_u8* Source = (xgen_u8*)Out->BufferBase;
+
+    for (xgen_usize Index = 0; Index < Out->BufferUsed; Index++)
+        *Dest++ = *Source++;
+}
+
+/* Label and relocations */
+
+xgen_proc void xgen_SpecifyLabelHere(xgen_out* Out, xgen_label* Label)
+{
+    xgen_Assert(Label->Kind == xgen_LABEL_KIND_NONE, "Label was already specified.");
+    Label->Kind   = xgen_LABEL_KIND_OFFSET;
+    Label->Offset = Out->TotalSize;
+}
+
+xgen_proc void xgen_SpecifyLabelAddr(xgen_label* Label, void* Address)
+{
+    xgen_Assert(Label->Kind == xgen_LABEL_KIND_NONE, "Label was already specified.");
+    Label->Kind    = xgen_LABEL_KIND_ADDRESS;
+    Label->Address = Address;
+}
+
+xgen_proc void xgen_ResolveRel32(xgen_out* Out, xgen_rel32* Rel32)
+{
+    xgen_Assert(Rel32->Target,                          "Rel32 target label is invalid");
+    xgen_Assert(Rel32->Offset + 4 <= Out->TotalSize,    "Rel32 offset is invalid");
+
+    xgen_label* Label = Rel32->Target;
+    xgen_ssize Offset = 0;
+
+    switch (Label->Kind)
+    {
+        case xgen_LABEL_KIND_NONE:
+        {
+            xgen_Assert(xgen_FALSE, "Rel32 target label is not specified. Cannot resolve.");
+        } break;
+
+        case xgen_LABEL_KIND_OFFSET:
+        {
+            xgen_Assert(Label->Offset <= Out->TotalSize, "Rel32 target label has invalid offset");
+            Offset = (xgen_ssize)Label->Offset - (xgen_ssize)Rel32->Offset - 4;
+        } break;
+
+        case xgen_LABEL_KIND_ADDRESS:
+        {
+            xgen_Assert(Out->BaseAddress, "Rel32 target label is a raw memory address, which requires a base address to be set with xgen_SetCodeBase() before resolving.");
+
+            xgen_ssize DestAddress      = (xgen_ssize)Label->Address;
+            xgen_ssize SourceAddress    = (xgen_ssize)Out->BaseAddress + Rel32->Offset + 4;
+
+            Offset = DestAddress - SourceAddress;
+        } break;
+    }
+
+    xgen_Assert((Offset >= xgen_S32_MIN) && (Offset <= xgen_S32_MAX),
+        "Computed displacement for rel32 is outside the limits of a signed 32-bit integer.");
+
+    if (Rel32->Offset + 4 <= Out->BufferUsed)
+    {
+        xgen_s32* WriteAt = (xgen_s32*)((xgen_u8*)Out->BufferBase + Rel32->Offset);
+        *WriteAt = (xgen_s32)Offset;
+    }
 }
 
 /* Emit */
@@ -327,11 +445,12 @@ typedef enum xgen__emit_flag
     xgen__EMIT_FLAG_SIB    = (0x02),
     xgen__EMIT_FLAG_DISP8  = (0x04),
     xgen__EMIT_FLAG_DISP32 = (0x08),
-} xgen__emit_flag;
+    xgen__EMIT_FLAG_REL32  = (0x10),
+} xgen__emit_flags;
 
 typedef struct xgen__operand_emit
 {
-    xgen__emit_flag EmitFlags;
+    xgen__emit_flags EmitFlags;
 
     xgen_u8 REX;
     xgen_u8 ModRM;
@@ -341,6 +460,7 @@ typedef struct xgen__operand_emit
     {
         xgen_s8 Disp8;
         xgen_s32 Disp32;
+        xgen_rel32* Rel32;
     };
 } xgen__emit_info;
 
@@ -453,7 +573,6 @@ static void xgen__GetEmitInfoRegMem(xgen__emit_info* Info, xgen_reg Reg, xgen_me
             xgen_Assert(Scale < xgen_SCALE_COUNT, "Invalid SIB scale");
 
             if (Index == xgen_RSP) xgen_Assert(xgen_FALSE, "Invalid combination of operands");
-            if ((Base & 0x7) == 5) xgen_Assert(xgen_FALSE, "Invalid combination of operands");
 
             if (Base >= 8)
             {
@@ -467,9 +586,20 @@ static void xgen__GetEmitInfoRegMem(xgen__emit_info* Info, xgen_reg Reg, xgen_me
                 Info->REX       |= xgen__REX(0, 1, 0, 0);
             }
 
-            Info->EmitFlags |= xgen__EMIT_FLAG_SIB;
-            Info->ModRM     |= xgen__ModRM(0x4, 0x0, 0x0);
-            Info->SIB       |= xgen__SIB(Base & 0x7, Index & 0x7, Scale);
+            if ((Base & 0x7) == 5)
+            {
+                Info->EmitFlags |= xgen__EMIT_FLAG_SIB;
+                Info->EmitFlags |= xgen__EMIT_FLAG_DISP8;
+                Info->ModRM     |= xgen__ModRM(0x4, 0x0, 0x1);
+                Info->SIB       |= xgen__SIB(Base & 0x7, Index & 0x7, Scale);
+                Info->Disp8      = 0x00;
+            }
+            else
+            {
+                Info->EmitFlags |= xgen__EMIT_FLAG_SIB;
+                Info->ModRM     |= xgen__ModRM(0x4, 0x0, 0x0);
+                Info->SIB       |= xgen__SIB(Base & 0x7, Index & 0x7, Scale);
+            }
         } break;
 
         case xgen_MEM_KIND_SIB_DISP8:
@@ -533,6 +663,38 @@ static void xgen__GetEmitInfoRegMem(xgen__emit_info* Info, xgen_reg Reg, xgen_me
             Info->SIB       |= xgen__SIB(Base & 0x7, Index & 0x7, Scale);
             Info->Disp32     = Mem->Disp32;
         } break;
+
+        case xgen_MEM_KIND_REG_SCALE_DISP32:
+        {
+            xgen_reg64      Index = Mem->Sib.Index;
+            xgen_sib_scale  Scale = Mem->Sib.Scale;
+
+            if (Index >= 8)
+            {
+                Info->EmitFlags |= xgen__EMIT_FLAG_REX;
+                Info->REX       |= xgen__REX(0, 1, 0, 0);
+            }
+
+            xgen_Assert(Index < xgen_RegCount64,  "Invalid 64-bit register");
+            xgen_Assert(Scale < xgen_SCALE_COUNT, "Invalid SIB scale");
+
+            if (Index == xgen_RSP) xgen_Assert(xgen_FALSE, "Invalid combination of operands");
+
+            Info->EmitFlags |= xgen__EMIT_FLAG_SIB;
+            Info->EmitFlags |= xgen__EMIT_FLAG_DISP32;
+            Info->ModRM     |= xgen__ModRM(0x4, 0x0, 0x0);
+            Info->SIB       |= xgen__SIB(xgen_RBP, Index & 0x7, Scale);
+            Info->Disp32     = Mem->Disp32;
+        } break;
+
+        case xgen_MEM_KIND_RIP_REL32:
+        {
+            xgen_Assert(Mem->Rel32, "Invalid REL32");
+
+            Info->EmitFlags |= xgen__EMIT_FLAG_REL32;
+            Info->ModRM     |= xgen__ModRM(0x5, 0x0, 0x0);
+            Info->Rel32      = Mem->Rel32;
+        } break;
     }
 }
 
@@ -593,6 +755,14 @@ static void xgen__EmitOpCode8WithInfo(xgen_out* Out, xgen_u8 OpCode, xgen__emit_
 
     if (EmitInfo->EmitFlags & xgen__EMIT_FLAG_DISP32)
         xgen__Emit32(Out, EmitInfo->Disp32);
+
+    if (EmitInfo->EmitFlags & xgen__EMIT_FLAG_REL32)
+    {
+        xgen_rel32* Rel32 = EmitInfo->Rel32;
+
+        Rel32->Offset = Out->TotalSize;
+        xgen__Emit32(Out, 0x00000000);
+    }
 }
 
 /* MOV(reg, imm) instructions */

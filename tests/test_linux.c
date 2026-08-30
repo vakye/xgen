@@ -7,7 +7,7 @@
 #define XGEN_IMPLEMENTATION
 #include "../xgen.h"
 
-static void* MapExecutable(void* Code, xgen_usize Size);
+static void* MapExecutable(xgen_usize Size);
 static void Exit(xgen_u8 Code);
 
 typedef xgen_ssize program_entry(void);
@@ -21,24 +21,42 @@ void EntryPoint(void)
 
     xgen_out Out = {0};
 
-    xgen_BeginGenerating(&Out, &(xgen_begin_info){
-        .BufferBase = CodeBuffer,
-        .BufferSize = sizeof(CodeBuffer),
-    });
+    xgen_label Label = xgen_LabelToBeSpecified();
+    xgen_rel32 Rel32 = xgen_Rel32To(&Label);
 
-    /* Dumps are removed for now since it is getting out of hand... */
+    {
+        xgen_BeginGenerating(&Out, &(xgen_begin_info){
+            .BufferBase = CodeBuffer,
+            .BufferSize = sizeof(CodeBuffer),
+        });
 
-    /* RET dump */
+        xgen_MovReg64Mem    (&Out, xgen_RAX, xgen_MemRipRel32(&Rel32));
+        xgen_Ret            (&Out);
 
-    xgen_Ret(&Out);
-
-    xgen_EndGenerating(&Out);
+        xgen_EndGenerating(&Out);
+    }
 
     xgen_usize CodeSize = xgen_GetGeneratedSize(&Out);
-    program_entry* Program = (program_entry*)MapExecutable(CodeBuffer, CodeSize);
+
+    if (xgen_GetTotalSize(&Out) != CodeSize) /* Not enough space in buffer... */
+        Exit(1);
+
+    program_entry* Program = (program_entry*)MapExecutable(CodeSize);
+
+    // WARN(vak): This assumes that the operating system gives us an executable
+    // mapping that contains the stack within a 2GB radius around the instruction
+    // pointer. This is the case when I was testing this, but it might not work
+    // for you if you're unlucky! :]
+
+    xgen_u64 MyValue = 1337;
+
+    xgen_SpecifyLabelAddr   (&Label, &MyValue);
+    xgen_SetCodeBase        (&Out, (void*)Program);
+    xgen_ResolveRel32       (&Out, &Rel32);
+    xgen_CopyCodeTo         (&Out, (void*)Program);
 
     Place_A_Debug_Break_And_Go_To_Disassembly_Here;
-    xgen_ssize ProgramResult = Program();
+    xgen_ssize ProgramResult = Program(); // NOTE(vak): Should get 1337
 
     Exit(0);
 }
@@ -101,7 +119,7 @@ void* memcpy(void* DestInit, void* SourceInit, xgen_usize Size)
     return (DestInit);
 }
 
-static void* MapExecutable(void* Code, xgen_usize Size)
+static void* MapExecutable(xgen_usize Size)
 {
     xgen_ssize MapResult = LinuxSyscall(
         __NR_mmap,
@@ -115,10 +133,7 @@ static void* MapExecutable(void* Code, xgen_usize Size)
     void* Result = 0;
 
     if (MapResult > 0)
-    {
         Result = (void*)MapResult;
-        memcpy(Result, Code, Size);
-    }
 
     return (Result);
 }
